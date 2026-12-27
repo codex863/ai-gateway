@@ -1,12 +1,86 @@
 'use strict';
 
 const http = require('http');
+const fs = require('fs');
+const zlib = require('zlib');
+const os = require('os');
+const nodePath = require('path');
 const { Readable } = require('stream');
+const { attachRelay } = require('./relay');
 
 const PORT = process.env.PORT || 10000;
 const UPSTREAM_KEY = process.env.UPSTREAM_KEY || '';
 const GATEWAY_KEY = process.env.GATEWAY_KEY || '';
 const DEFAULT_MODEL = process.env.DEFAULT_MODEL || 'DeepSeek-V4.1-Flash';
+const RELAY_SECRET = process.env.RELAY_SECRET || GATEWAY_KEY || 'alink-local-secret';
+
+const MIME = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'application/javascript; charset=utf-8',
+  '.mjs': 'application/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.ico': 'image/x-icon',
+  '.wasm': 'application/wasm',
+  '.txt': 'text/plain; charset=utf-8',
+};
+
+function serveFile(res, file) {
+  fs.readFile(file, (err, data) => {
+    if (err) { res.writeHead(404, { 'Content-Type': 'text/plain' }); res.end('not found'); return; }
+    res.writeHead(200, {
+      'Content-Type': MIME[nodePath.extname(file).toLowerCase()] || 'application/octet-stream',
+      'Cache-Control': 'no-cache',
+      'X-Frame-Options': 'ALLOWALL',
+      'Content-Security-Policy': 'frame-ancestors *',
+    });
+    res.end(data);
+  });
+}
+
+
+// noVNC 前端不放进仓库：网关启动后首次访问时从 npm 镜像拉取 @novnc/novnc 到临时目录并解包缓存
+const NOVNC_DIR = nodePath.join(os.tmpdir(), 'alink-novnc');
+const NOVNC_TGZ = [
+  'https://registry.npmmirror.com/@novnc/novnc/-/novnc-1.7.0.tgz',
+  'https://registry.npmjs.org/@novnc/novnc/-/novnc-1.7.0.tgz',
+];
+let novncTask = null;
+function ensureNovnc() {
+  if (fs.existsSync(nodePath.join(NOVNC_DIR, 'core', 'rfb.js'))) return Promise.resolve(true);
+  if (novncTask) return novncTask;
+  novncTask = (async () => {
+    for (const u of NOVNC_TGZ) {
+      try {
+        const r = await fetch(u);
+        if (!r.ok) continue;
+        const tar = zlib.gunzipSync(Buffer.from(await r.arrayBuffer()));
+        let off = 0;
+        while (off + 512 <= tar.length) {
+          const name = tar.slice(off, off + 100).toString('utf8').replace(/\0.*$/, '');
+          if (!name) break;
+          const size = parseInt(tar.slice(off + 124, off + 136).toString('utf8').replace(/\0.*$/, '').trim(), 8) || 0;
+          const type = tar[off + 156];
+          const content = tar.slice(off + 512, off + 512 + size);
+          off += 512 + Math.ceil(size / 512) * 512;
+          if (type !== 0 && type !== 48) continue;
+          const rel = name.replace(/^package\//, '');
+          if (!rel.startsWith('core/') && !rel.startsWith('vendor/')) continue;
+          if (rel.includes('..')) continue;
+          const dest = nodePath.join(NOVNC_DIR, rel);
+          fs.mkdirSync(nodePath.dirname(dest), { recursive: true });
+          fs.writeFileSync(dest, content);
+        }
+        if (fs.existsSync(nodePath.join(NOVNC_DIR, 'core', 'rfb.js'))) return true;
+      } catch (e) {}
+    }
+    novncTask = null;
+    return false;
+  })();
+  return novncTask;
+}
 
 function trimSlash(value) {
   let out = value || '';
@@ -112,7 +186,8 @@ font-size:13px;color:#8b95a6;line-height:1.8}
 <div class="row"><span class="k">默认模型</span><span class="v">${DEFAULT_MODEL}</span></div>
 <div class="tip">接口地址：<code>/v1/chat/completions</code><br>
 请求头：<code>Authorization: Bearer 你的Key</code><br>
-模型列表：<code>/v1/models</code>　健康检查：<code>/healthz</code></div>
+模型列表：<code>/v1/models</code>　健康检查：<code>/healthz</code><br>
+自有机器连接：<code>/desktop?machine=机器ID</code>　中继：<code>/relay</code></div>
 </div></body></html>`;
 }
 
@@ -135,7 +210,32 @@ const server = http.createServer(async (req, res) => {
   }
 
   if (req.method === 'GET' && path === '/healthz') {
-    sendJson(res, 200, { ok: true, uptime: Math.floor((Date.now() - startedAt) / 1000), stats });
+    sendJson(res, 200, { ok: true, uptime: Math.floor((Date.now() - startedAt) / 1000), stats, relay: relay.status() });
+    return;
+  }
+
+  // ---- 自有机器连接（A-Link）：状态 + 内嵌桌面页 + noVNC 静态资源 ----
+  if (req.method === 'GET' && path === '/relay/status') {
+    const machine = url.searchParams.get('machine') || '';
+    sendJson(res, 200, { machine, online: machine ? relay.isOnline(machine) : false, machines: relay.status() });
+    return;
+  }
+
+  if (req.method === 'GET' && (path === '/desktop' || path === '/desktop/' || path === '/desktop/index.html')) {
+    serveFile(res, nodePath.join(__dirname, 'desktop', 'index.html'));
+    return;
+  }
+
+  if (req.method === 'GET' && path.startsWith('/desktop/novnc/')) {
+    const rel = path.slice('/desktop/novnc/'.length);
+    if (rel.includes('..')) { res.writeHead(400); res.end('bad path'); return; }
+    ensureNovnc().then((ok) => {
+      if (!ok) { res.writeHead(503, { 'Content-Type': 'text/plain' }); res.end('novnc not ready'); return; }
+      const root = NOVNC_DIR;
+      const file = nodePath.normalize(nodePath.join(root, rel));
+      if (!file.startsWith(root)) { res.writeHead(400); res.end('bad path'); return; }
+      serveFile(res, file);
+    });
     return;
   }
 
@@ -251,6 +351,8 @@ const server = http.createServer(async (req, res) => {
 
   sendJson(res, 404, { error: { message: 'not found', type: 'invalid_request_error' } });
 });
+
+const relay = attachRelay(server, { secret: RELAY_SECRET });
 
 server.listen(PORT, '0.0.0.0', () => {
   console.log('gateway listening on ' + PORT);
