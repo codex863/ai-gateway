@@ -90,10 +90,12 @@ import RFB from '/desktop/novnc/core/rfb.js';
 
 const q = new URLSearchParams(location.search);
 const machine = q.get('machine') || '';
+const hideBar = q.get('chrome') === '0';
 const dot = document.getElementById('dot');
 const statusEl = document.getElementById('status');
 const title = document.getElementById('title');
 const latEl = document.getElementById('lat');
+if (hideBar) document.getElementById('bar').style.display = 'none';
 title.textContent = 'A-Link · ' + (machine ? machine.slice(0, 8) : '未指定机器');
 
 let rfb = null;
@@ -271,6 +273,9 @@ window.addEventListener('message', (ev) => {
   const d = ev.data || {};
   if (d.source === 'alink-parent' && d.type === 'fit') { try { rfb && (rfb.scaleViewport = true); } catch (e) {} }
 });
+
+window.addEventListener('resize', () => { try { rfb && (rfb.scaleViewport = true); } catch (e) {} });
+document.addEventListener('contextmenu', (e) => e.preventDefault());
 
 connect();
 </script>
