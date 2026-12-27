@@ -6,20 +6,32 @@
 <title>A-Link 我的机器桌面</title>
 <style>
   html,body{margin:0;height:100%;background:#000;overflow:hidden;font-family:-apple-system,'PingFang SC','Microsoft YaHei',sans-serif;-webkit-user-select:none;user-select:none}
-  #app{position:fixed;left:0;right:0;bottom:0;top:0;display:flex;flex-direction:column;background:#000;transition:top .18s ease}
-  body.half #app{top:auto;height:56vh;border-top-left-radius:14px;border-top-right-radius:14px;overflow:hidden;box-shadow:0 -8px 30px rgba(0,0,0,.6)}
+  #app{position:fixed;left:0;right:0;bottom:0;top:0;display:flex;flex-direction:column;background:#000;transition:height .18s ease}
+  body.half #app{height:56vh;border-top-left-radius:14px;border-top-right-radius:14px;overflow:hidden;box-shadow:0 -8px 30px rgba(0,0,0,.6)}
   #bar{display:flex;align-items:center;gap:6px;padding:6px 8px;background:#0f172a;color:#e5e7eb;flex:0 0 auto;overflow-x:auto;white-space:nowrap}
   #bar .dot{width:8px;height:8px;border-radius:50%;background:#f59e0b;flex:0 0 auto}
   #bar .dot.ok{background:#22c55e}
   #bar .dot.err{background:#ef4444}
-  #bar .title{font-size:12.5px;font-weight:600;margin-right:2px}
+  #bar .title{font-size:12.5px;font-weight:600;margin-right:2px;max-width:120px;overflow:hidden;text-overflow:ellipsis}
+  #bar .lat{font-size:11.5px;color:#93c5fd;flex:0 0 auto}
   #bar .sp{flex:1 1 auto}
-  #bar button{flex:0 0 auto;border:0;border-radius:8px;padding:6px 10px;font-size:12.5px;background:#1e293b;color:#e5e7eb}
+  #bar button{flex:0 0 auto;border:0;border-radius:8px;padding:6px 9px;font-size:12.5px;background:#1e293b;color:#e5e7eb}
   #bar button.pri{background:#2563eb;color:#fff}
   #stage{position:relative;flex:1 1 auto;min-height:0;background:#000}
   #screen{position:absolute;inset:0}
-  #status{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);padding:10px 14px;border-radius:10px;background:rgba(0,0,0,.72);color:#fff;font-size:13px;max-width:80%;text-align:center;pointer-events:none}
+  #status{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);padding:10px 14px;border-radius:10px;background:rgba(0,0,0,.72);color:#fff;font-size:13px;max-width:80%;text-align:center;pointer-events:none;z-index:3}
   #status.hide{display:none}
+  .sheet{position:absolute;left:0;right:0;bottom:0;background:#111827;color:#e5e7eb;border-top:1px solid #334155;border-top-left-radius:14px;border-top-right-radius:14px;z-index:4;display:none;max-height:52%;flex-direction:column}
+  .sheet.show{display:flex}
+  .sheet .head{display:flex;align-items:center;padding:10px 12px;font-weight:700;font-size:13.5px}
+  .sheet .head .sp{flex:1}
+  .sheet .head button{border:0;background:#1e293b;color:#e5e7eb;border-radius:8px;padding:5px 10px;font-size:12.5px}
+  .sheet .body{padding:0 12px 12px;overflow:auto}
+  .sheet input{width:100%;box-sizing:border-box;border:1px solid #334155;background:#0b1220;color:#e5e7eb;border-radius:10px;padding:10px;font-size:14px;outline:none}
+  .sheet pre{white-space:pre-wrap;word-break:break-word;margin:10px 0 0;font:12px/1.55 ui-monospace,Menlo,Consolas,monospace;background:#0b1220;border-radius:10px;padding:10px;max-height:180px;overflow:auto}
+  #shotBox{position:absolute;inset:0;background:rgba(0,0,0,.86);display:none;align-items:center;justify-content:center;padding:12px;z-index:6}
+  #shotBox.show{display:flex}
+  #shotBox img{max-width:100%;max-height:100%;border-radius:10px}
   #paste{position:absolute;left:0;right:0;top:0;bottom:0;background:rgba(0,0,0,.75);display:none;align-items:center;justify-content:center;padding:16px;z-index:5}
   #paste.show{display:flex}
   #paste .box{width:100%;max-width:520px;background:#111827;border-radius:12px;padding:12px}
@@ -33,17 +45,35 @@
 <div id="app">
   <div id="bar">
     <span class="dot" id="dot"></span>
-    <span class="title" id="title">A-Link 我的机器</span>
+    <span class="title" id="title">A-Link</span>
+    <span class="lat" id="lat">-- ms</span>
     <span class="sp"></span>
-    <button onclick="sendCad()">Ctrl+Alt+Del</button>
+    <button id="cmdBtn" onclick="openSheet('cmd')">命令</button>
+    <button onclick="shot()">截图</button>
     <button onclick="openPaste()">粘贴</button>
     <button onclick="reconnect()">重连</button>
-    <button class="pri" id="fullBtn" onclick="toggleMode('full')">全屏</button>
-    <button id="halfBtn" onclick="toggleMode('half')">半屏</button>
+    <button id="halfBtn" onclick="toggleHalf()">半屏</button>
+    <button class="pri" id="fullBtn" onclick="toggleFull()">全屏</button>
   </div>
   <div id="stage">
     <div id="screen"></div>
     <div id="status">正在连接…</div>
+    <div class="sheet" id="cmdSheet">
+      <div class="head">机器命令 <span class="sp"></span><button onclick="closeSheet('cmd')">收起</button></div>
+      <div class="body">
+        <input id="cmdInput" placeholder="如 uname -a" autocomplete="off" spellcheck="false">
+        <div class="row" style="display:flex;gap:8px;margin-top:10px">
+          <button id="runBtn" onclick="runCmd()">执行</button>
+          <button onclick="openStatus()">状态</button>
+        </div>
+        <pre id="cmdOut">输出会显示在这里</pre>
+      </div>
+    </div>
+    <div class="sheet" id="statusSheet">
+      <div class="head">机器状态 <span class="sp"></span><button onclick="closeSheet('status')">收起</button></div>
+      <div class="body"><pre id="statusOut">—</pre></div>
+    </div>
+    <div id="shotBox" onclick="this.classList.remove('show')"><img id="shotImg" alt="screenshot"></div>
   </div>
 </div>
 <div id="paste">
@@ -60,38 +90,84 @@ import RFB from '/desktop/novnc/core/rfb.js';
 
 const q = new URLSearchParams(location.search);
 const machine = q.get('machine') || '';
-const hideBar = q.get('chrome') === '0';
 const dot = document.getElementById('dot');
 const statusEl = document.getElementById('status');
 const title = document.getElementById('title');
+const latEl = document.getElementById('lat');
+title.textContent = 'A-Link · ' + (machine ? machine.slice(0, 8) : '未指定机器');
+
 let rfb = null;
+let ctl = null;
 let retryTimer = null;
 let connected = false;
 let latencyMs = 0;
-
-if (hideBar) document.getElementById('bar').style.display = 'none';
-title.textContent = 'A-Link · ' + (machine ? machine.slice(0, 8) : '未指定机器');
+let seq = 0;
+const pend = new Map();
 
 function setStatus(text, cls) {
   if (!text) { statusEl.classList.add('hide'); return; }
   statusEl.classList.remove('hide');
   statusEl.textContent = text;
-  if (cls === 'ok') dot.className = 'dot ok';
-  else if (cls === 'err') dot.className = 'dot err';
-  else dot.className = 'dot';
+  dot.className = 'dot ' + (cls === 'ok' ? 'ok' : cls === 'err' ? 'err' : '');
 }
 
-function wsUrl() {
+function wsUrl(ch) {
   const sec = location.protocol === 'https:' ? 'wss://' : 'ws://';
-  return sec + location.host + '/relay?role=viewer&ch=vnc&machine=' + encodeURIComponent(machine);
+  return sec + location.host + '/relay?role=viewer&ch=' + ch + '&machine=' + encodeURIComponent(machine);
 }
 
+// ---------------- 控制通道 ----------------
+function ctlOpen() {
+  closeCtl();
+  let ctlWs;
+  try { ctlWs = new WebSocket(wsUrl('ctl')); } catch (e) { return; }
+  ctl = ctlWs;
+  ctl.onmessage = (ev) => {
+    let o; try { o = JSON.parse(ev.data); } catch (e) { return; }
+    const f = pend.get(o.id);
+    if (f) { pend.delete(o.id); f(o); }
+  };
+  ctl.onclose = () => { ctl = null; if (connected) setTimeout(ctlOpen, 2000); };
+  ctl.onerror = () => {};
+}
+function closeCtl() { if (ctl) { try { ctl.close(); } catch (e) {} ctl = null; } }
+
+function ctlReq(method, params, to = 10000) {
+  return new Promise((resolve, reject) => {
+    if (!ctl || ctl.readyState !== 1) { reject(new Error('控制通道未连接')); return; }
+    const id = ++seq;
+    const t = setTimeout(() => { pend.delete(id); reject(new Error('超时 ' + method)); }, to);
+    pend.set(id, (o) => { clearTimeout(t); resolve(o); });
+    ctl.send(JSON.stringify({ id, method, params: params || {} }));
+  });
+}
+
+function pingLoop() {
+  if (!connected) return;
+  if (!ctl || ctl.readyState !== 1) { setTimeout(ctlOpen, 1500); setTimeout(pingLoop, 1500); return; }
+  const t0 = performance.now();
+  ctlReq('ping').then((o) => {
+    if (o && o.pong) {
+      latencyMs = Math.round(performance.now() - t0);
+      latEl.textContent = latencyMs + ' ms';
+    }
+    setTimeout(pingLoop, 4000);
+  }).catch(() => setTimeout(pingLoop, 4000));
+}
+
+async function refreshStatus() {
+  try {
+    const o = await ctlReq('status', {}, 10000);
+    if (o && o.ok) {
+      document.getElementById('statusOut').textContent = o.text || '—';
+    }
+  } catch (e) {}
+}
+
+// ---------------- VNC 桌面 ----------------
 function cleanup() {
   if (retryTimer) { clearTimeout(retryTimer); retryTimer = null; }
-  if (rfb) {
-    try { rfb.disconnect(); } catch (e) {}
-    rfb = null;
-  }
+  if (rfb) { try { rfb.disconnect(); } catch (e) {} rfb = null; }
   connected = false;
 }
 
@@ -99,8 +175,9 @@ function connect() {
   cleanup();
   if (!machine) { setStatus('缺少 machine 参数', 'err'); return; }
   setStatus('正在连接 ' + machine.slice(0, 8) + '…');
+  ctlOpen();
   try {
-    rfb = new RFB(document.getElementById('screen'), wsUrl(), { shared: true, wsProtocols: ['binary'] });
+    rfb = new RFB(document.getElementById('screen'), wsUrl('vnc'), { shared: true, wsProtocols: ['binary'] });
   } catch (e) {
     setStatus('初始化失败：' + e.message, 'err');
     return;
@@ -116,74 +193,55 @@ function connect() {
   rfb.addEventListener('connect', () => {
     connected = true;
     setStatus('', 'ok');
-    startPing();
+    pingLoop();
+    refreshStatus();
   });
   rfb.addEventListener('disconnect', (e) => {
     connected = false;
     setStatus(e && e.detail && e.detail.clean ? '已断开，点「重连」' : '连接断开，3 秒后自动重连…', 'err');
     if (!e || !e.detail || !e.detail.clean) retryTimer = setTimeout(connect, 3000);
   });
-  rfb.addEventListener('credentialsrequired', () => {
-    try { rfb.sendCredentials({ password: '' }); } catch (e) {}
-  });
-  rfb.addEventListener('securityfailure', (e) => {
-    setStatus('安全校验失败：' + (e.detail && e.detail.reason || ''), 'err');
-  });
+  rfb.addEventListener('credentialsrequired', () => { try { rfb.sendCredentials({ password: '' }); } catch (e) {} });
+  rfb.addEventListener('securityfailure', (e) => setStatus('安全校验失败：' + (e.detail && e.detail.reason || ''), 'err'));
   rfb.addEventListener('desktopname', (e) => {
     try { title.textContent = 'A-Link · ' + (e.detail && e.detail.name || machine.slice(0, 8)); } catch (_) {}
   });
 }
 
-// 应用层低延迟 ping（走 ctl 通道），顺便测往返延迟
-let pingWs = null, pingSeq = 0, pingStart = 0;
-function startPing() {
-  try { if (pingWs && pingWs.readyState === 1) return; } catch (e) {}
-  const sec = location.protocol === 'https:' ? 'wss://' : 'ws://';
-  pingWs = new WebSocket(sec + location.host + '/relay?role=viewer&ch=ctl&machine=' + encodeURIComponent(machine));
-  pingWs.onopen = () => { pingLoop(); };
-  pingWs.onmessage = (ev) => {
-    try {
-      const o = JSON.parse(ev.data);
-      if (o && o.pong && o.id === pingSeq) {
-        latencyMs = Math.round(performance.now() - pingStart);
-        updateDotTitle();
-      }
-    } catch (e) {}
-  };
-  pingWs.onclose = () => { pingWs = null; if (connected) setTimeout(startPing, 3000); };
-}
-function pingLoop() {
-  if (!connected) { try { pingWs && pingWs.close(); } catch (e) {} return; }
-  if (!pingWs || pingWs.readyState !== 1) { setTimeout(() => { if (connected) startPing(); }, 2000); return; }
-  pingSeq++;
-  pingStart = performance.now();
-  try { pingWs.send(JSON.stringify({ id: pingSeq, method: 'ping', params: {} })); } catch (e) {}
-  setTimeout(pingLoop, 4000);
-}
-function updateDotTitle() {
-  dot.title = '延迟 ' + latencyMs + ' ms';
-  statusEl.dataset.latency = String(latencyMs);
-  dot.setAttribute('data-latency', latencyMs);
+// ---------------- 基础功能 ----------------
+async function runCmd() {
+  const input = document.getElementById('cmdInput');
+  const out = document.getElementById('cmdOut');
+  const cmd = input.value.trim();
+  if (!cmd) { out.textContent = '先输入命令'; return; }
+  out.textContent = '$ ' + cmd + '\n执行中…';
+  try {
+    const o = await ctlReq('exec', { cmd, timeoutSec: 30 }, 35000);
+    out.textContent = (o.stdout || '') + (o.stderr ? '\n[stderr]\n' + o.stderr : '');
+    if (!o.ok) out.textContent = '执行异常：' + (o.error || '');
+  } catch (e) { out.textContent = '命令失败：' + e.message; }
 }
 
-function sendCad() { try { rfb && rfb.sendCtrlAltDel(); } catch (e) {} }
-function reconnect() { connect(); }
-
-function toggleMode(mode) {
-  // 通知外层页面（网页版 iframe）切换全屏/半屏
-  try { window.parent && window.parent !== window && window.parent.postMessage({ source: 'alink', type: 'mode', mode }, '*'); } catch (e) {}
-  if (window.parent && window.parent !== window) return;
-  if (mode === 'half') {
-    document.body.classList.toggle('half');
-  } else {
-    document.body.classList.remove('half');
-    try {
-      if (!document.fullscreenElement) document.documentElement.requestFullscreen && document.documentElement.requestFullscreen();
-      else document.exitFullscreen && document.exitFullscreen();
-    } catch (e) {}
-  }
-  try { rfb && rfb.scaleViewport = true; } catch (e) {}
+async function shot() {
+  const box = document.getElementById('shotBox');
+  const img = document.getElementById('shotImg');
+  try {
+    const o = await ctlReq('screenshot', {}, 15000);
+    if (o && o.ok && o.image) {
+      img.src = 'data:image/jpeg;base64,' + o.image;
+      box.classList.add('show');
+    } else {
+      setStatus('截图失败：' + (o && o.error || ''), 'err');
+    }
+  } catch (e) { setStatus('截图失败：' + e.message, 'err'); }
 }
+
+function openSheet(name) {
+  closeSheet('cmd'); closeSheet('status');
+  document.getElementById(name + 'Sheet').classList.add('show');
+  if (name === 'status') refreshStatus();
+}
+function closeSheet(name) { document.getElementById(name + 'Sheet').classList.remove('show'); }
 
 function openPaste() { document.getElementById('paste').classList.add('show'); document.getElementById('pasteText').focus(); }
 function closePaste() { document.getElementById('paste').classList.remove('show'); }
@@ -193,14 +251,26 @@ function doPaste() {
   closePaste();
 }
 
+function toggleHalf() {
+  const half = document.body.classList.toggle('half');
+  document.getElementById('halfBtn').classList.toggle('pri', half);
+  try { rfb && (rfb.scaleViewport = true); } catch (e) {}
+}
+
+function toggleFull() {
+  const isFull = !!document.fullscreenElement;
+  try {
+    if (isFull) document.exitFullscreen();
+    else document.documentElement.requestFullscreen && document.documentElement.requestFullscreen();
+  } catch (e) {}
+}
+
+function reconnect() { connect(); }
+
 window.addEventListener('message', (ev) => {
   const d = ev.data || {};
   if (d.source === 'alink-parent' && d.type === 'fit') { try { rfb && (rfb.scaleViewport = true); } catch (e) {} }
 });
-
-// 屏幕尺寸变化（全屏/半屏切换）后自动重新适配
-window.addEventListener('resize', () => { try { rfb && (rfb.scaleViewport = true); } catch (e) {} });
-document.addEventListener('contextmenu', (e) => e.preventDefault());
 
 connect();
 </script>
